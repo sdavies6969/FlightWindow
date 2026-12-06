@@ -52,7 +52,7 @@ public class MainActivity extends Activity {
             }
         });
         if (b != null) web.restoreState(b);
-        else web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
+        else web.loadUrl("https://appassets.androidplatform.net/assets/Dwyka%20Weather%20App.html");
     }
 
     @Override
