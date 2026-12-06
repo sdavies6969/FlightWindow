@@ -45,6 +45,24 @@ button,input,select{font:inherit}
 </style>
 </head>
 <body>
+<style>
+#splash{position:fixed;inset:0;z-index:100;background:radial-gradient(ellipse at 50% 40%,#1a1410 0%,#000 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;padding:24px;transition:opacity .8s ease;cursor:pointer}
+#splash.out{opacity:0;pointer-events:none}
+#splash .st{font:800 clamp(28px,7vw,52px)/1.1 Manrope,system-ui,sans-serif;color:#fff;letter-spacing:.5px;text-align:center;opacity:0;transform:translateY(14px);animation:spIn 1s .2s ease-out forwards}
+#splash .st span{display:block;font-weight:600;font-size:.32em;letter-spacing:4px;color:#e9a821;margin-top:10px;text-transform:uppercase}
+#splash .rule{width:0;height:2px;background:linear-gradient(90deg,transparent,#e9a821,transparent);animation:spRule 1s .9s ease-out forwards}
+#splash img{width:min(420px,78vw);height:auto;opacity:0;filter:blur(6px);animation:spLogo 1.2s 1.4s ease-out forwards}
+@keyframes spIn{to{opacity:1;transform:none}}
+@keyframes spRule{to{width:min(300px,60vw)}}
+@keyframes spLogo{to{opacity:1;filter:none}}
+@media (prefers-reduced-motion:reduce){#splash *{opacity:1!important;transform:none!important;filter:none!important;width:auto}}
+</style>
+<div id="splash" aria-label="Dwyka Weather App">
+  <div class="st">Dwyka Weather App<span>Flight planning forecast</span></div>
+  <div class="rule"></div>
+  <img alt="Dwyka Mining Services" src="logo.jpg" onerror="this.style.display='none'">
+</div>
+<script>{const s=document.getElementById('splash');const hide=()=>{s.classList.add('out');setTimeout(()=>s.remove(),900)};s.addEventListener('click',hide);setTimeout(hide,3800)}</script>
 <div id="sky"><div id="flash"></div></div>
 
 <style>
@@ -119,6 +137,33 @@ td.t{text-align:left;font-weight:700}
 .legend{font-size:13px;color:var(--soft);margin-top:8px}
 @media(max-width:760px){.hero{grid-template-columns:minmax(0,1fr)}.minis{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
+<style>
+.lx{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:20px;padding:18px;align-items:center}
+.lx svg{width:100%;height:auto;display:block}
+.lxs{font-size:15px;color:var(--soft)}
+.lxs b{color:#fff;font-size:22px;display:block}
+.lxgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:4px}
+.lxflag{display:none;padding:12px 16px;border-radius:14px;background:#b3001b;border:2px solid #ff8a8a;font-weight:800;animation:pulse 2s infinite;margin-bottom:12px}
+.lxflag.show{display:block}
+.lxok{padding:12px 16px;border-radius:14px;background:rgba(46,204,113,.18);border:1px solid rgba(46,204,113,.5);font-weight:700;margin-bottom:12px}
+.ldot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:#999}
+@media(max-width:760px){.lx{grid-template-columns:minmax(0,1fr)}.lx svg{max-width:340px;margin:0 auto}}
+</style>
+<h2>Lightning proximity</h2>
+<div class="glass lx">
+  <svg id="lxSvg" viewBox="-58 -58 116 116" role="img" aria-label="Lightning radar around your location"></svg>
+  <div>
+    <div class="lxflag" id="lxFlag"></div>
+    <div class="lxok" id="lxOk">No lightning detected within 10 km in the last 30 minutes</div>
+    <div class="lxgrid">
+      <div class="lxs"><b id="lxNear">–</b>Nearest (30 min)</div>
+      <div class="lxs"><b id="lx10">0</b>Within 10 km</div>
+      <div class="lxs"><b id="lx30">0</b>Within 30 km</div>
+    </div>
+    <div class="lxs" style="font-size:12px;margin-top:12px"><span class="ldot" id="lxDot"></span><span id="lxConn">Not connected</span> · Live strikes from the Blitzortung.org community network. Detection is not guaranteed; if you hear thunder, stop flying.</div>
+  </div>
+</div>
+
 <h2>7-day outlook</h2>
 <div class="days" id="days"></div>
 
@@ -321,8 +366,7 @@ function render(){
   $('mRain').textContent=(cur?cur.rain:0)+'%';
   $('mKp').textContent=kpNow!=null?kpNow.toFixed(1):'n/a';
   const a=assess({...cur,code:C.weather_code,gust:Math.max(cur.gust,C.wind_gusts_10m),kp:kpNow});
-  $('vBadge').textContent=LV[a.lvl][0];$('vBadge').className='vbadge '+LV[a.lvl][1];
-  $('vReasons').innerHTML=a.r.map(x=>`<li>${esc(x)}</li>`).join('');
+  BASE=a;drawVerdict();
   $('updated').textContent='Updated '+new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+' · '+PLACE.lat.toFixed(3)+', '+PLACE.lon.toFixed(3);
   const al=$('kpAlert');
   if(kpNow!=null&&kpNow>=L.kp){al.className='kpalert show';al.textContent=`⚠ MAJOR CAUTION: geomagnetic storm in progress (Kp ${kpNow.toFixed(1)}). Expect degraded GNSS/RTK positioning and possible compass interference. Consider postponing survey flights.`}
@@ -396,6 +440,66 @@ $('bSet').onclick=()=>{F.forEach(k=>$(ids[k]).value=L[k]);$('preset').value=L.pr
 $('preset').onchange=e=>{const p=PRESETS[e.target.value];if(p)F.forEach(k=>$(ids[k]).value=p[k])};
 $('setCancel').onclick=()=>$('mSet').classList.remove('open');
 $('setSave').onclick=()=>{F.forEach(k=>{const v=parseFloat($(ids[k]).value);if(!isNaN(v))L[k]=v});L.preset=$('preset').value;store.set('fw_limits',L);$('mSet').classList.remove('open');if(DATA)render()};
+
+/* ---------- live lightning (Blitzortung) ---------- */
+let BASE=null,STRIKES=[],lxWs=null,lxIdx=Math.floor(Math.random()*8),lxPlace=null;
+const LCL=30*60e3;
+function hav(a,b,c,d){const r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 12742*Math.asin(Math.sqrt(x))}
+function brg(a,b,c,d){const r=Math.PI/180,y=Math.sin((d-b)*r)*Math.cos(c*r),x=Math.cos(a*r)*Math.sin(c*r)-Math.sin(a*r)*Math.cos(c*r)*Math.cos((d-b)*r);return(Math.atan2(y,x)/r+360)%360}
+function lzw(s){const dict={},ch=s.split('');let c=ch[0],old=c,out=[c],code=256;for(let i=1;i<ch.length;i++){const k=ch[i].charCodeAt(0);const ph=k<256?ch[i]:(dict[k]?dict[k]:old+c);out.push(ph);c=ph.charAt(0);dict[code++]=old+c;old=ph}return out.join('')}
+function setConn(t,col){$('lxConn').textContent=t;$('lxDot').style.background=col}
+function connectLx(){
+  try{if(lxWs){lxWs.onclose=null;lxWs.close()}}catch(e){}
+  const url='wss://ws'+(1+lxIdx%8)+'.blitzortung.org/';lxIdx++;
+  setConn('Connecting to lightning network…','#f5b301');
+  try{lxWs=new WebSocket(url)}catch(e){setTimeout(connectLx,5000);return}
+  lxWs.onopen=()=>{lxWs.send('{"a":111}');setConn('Live lightning feed connected','#2ecc71')};
+  lxWs.onmessage=e=>{try{const o=JSON.parse(lzw(e.data));let t=Math.round(o.time/1e6);if(!(Math.abs(t-Date.now())<3600e3))t=Date.now();onStrike(o.lat,o.lon,t)}catch(x){}};
+  lxWs.onerror=()=>{try{lxWs.close()}catch(x){}};
+  lxWs.onclose=()=>{setConn('Lightning feed lost, reconnecting…','#ff4d4d');setTimeout(connectLx,4000)};
+}
+function onStrike(lat,lon,t){
+  if(!PLACE)return;
+  if(lxPlace!==PLACE){STRIKES=[];lxPlace=PLACE}
+  const d=hav(PLACE.lat,PLACE.lon,lat,lon);if(d>100)return;
+  STRIKES.push({d,b:brg(PLACE.lat,PLACE.lon,lat,lon),t});
+  if(d<=10){drawVerdict();drawLx()}
+}
+function lxNear(){const now=Date.now();return STRIKES.filter(s=>s.d<=10&&now-s.t<LCL)}
+function drawVerdict(){
+  if(!BASE)return;
+  const a={lvl:BASE.lvl,r:BASE.r.filter(x=>!x.startsWith('All parameters'))};
+  const n=lxNear();
+  if(n.length){const c=n.reduce((m,s)=>s.d<m.d?s:m,n[0]),last=Math.max(...n.map(s=>s.t));const left=Math.max(1,Math.ceil((last+LCL-Date.now())/60e3));
+    a.lvl=2;a.r.unshift(`Lightning ${c.d.toFixed(1)} km away. Wait ${left} more min after the last close strike`)}
+  if(!a.r.length)a.r.push('All parameters within your limits');
+  $('vBadge').textContent=LV[a.lvl][0];$('vBadge').className='vbadge '+LV[a.lvl][1];
+  $('vReasons').innerHTML=a.r.map(x=>`<li>${esc(x)}</li>`).join('');
+}
+function drawLx(){
+  const now=Date.now();STRIKES=STRIKES.filter(s=>now-s.t<60*60e3);
+  const svg=$('lxSvg');let h='';
+  h+='<circle r="56" fill="rgba(5,15,30,.55)"/>';
+  h+='<circle r="10" fill="rgba(255,77,77,.16)" stroke="#ff4d4d" stroke-width=".6"/>';
+  [20,30,50].forEach(r=>h+=`<circle r="${r}" fill="none" stroke="rgba(255,255,255,.28)" stroke-width=".4" stroke-dasharray="${r===50?'0':'1.5 1.5'}"/>`);
+  h+='<line x1="-56" y1="0" x2="56" y2="0" stroke="rgba(255,255,255,.12)" stroke-width=".3"/><line x1="0" y1="-56" x2="0" y2="56" stroke="rgba(255,255,255,.12)" stroke-width=".3"/>';
+  [[10,'10'],[20,'20'],[30,'30'],[50,'50 km']].forEach(([r,l])=>h+=`<text x="${r*.71+1}" y="${-r*.71-1}" font-size="3.6" fill="rgba(255,255,255,.7)">${l}</text>`);
+  h+='<text x="0" y="-51" font-size="4.5" fill="#fff" text-anchor="middle" font-weight="700">N</text>';
+  for(const s of STRIKES){if(s.d>56)continue;const age=(now-s.t)/60e3,rad=s.b*Math.PI/180,x=s.d*Math.sin(rad),y=-s.d*Math.cos(rad);
+    const col=age<5?'#fff36b':age<15?'#ffa53a':age<30?'#ff4d4d':'rgba(200,200,200,.45)';
+    h+=`<path transform="translate(${x.toFixed(2)},${y.toFixed(2)}) scale(${age<5?1.1:.8})" d="M.6-2.4-1.4.4h1.3L-.8 2.6 1.6-.4H.3z" fill="${col}"/>`}
+  h+='<circle r="1.8" fill="#4fc3f7" stroke="#fff" stroke-width=".6"/>';
+  svg.innerHTML=h;
+  const r30=STRIKES.filter(s=>now-s.t<LCL),n=lxNear();
+  $('lx10').textContent=n.length;$('lx30').textContent=r30.filter(s=>s.d<=30).length;
+  $('lxNear').textContent=r30.length?Math.min(...r30.map(s=>s.d)).toFixed(1)+' km':'None';
+  const f=$('lxFlag');
+  if(n.length){const c=Math.min(...n.map(s=>s.d)),ago=Math.round((now-Math.max(...n.map(s=>s.t)))/60e3);
+    f.className='lxflag show';f.textContent=`⚡ LIGHTNING WITHIN 10 km: nearest ${c.toFixed(1)} km, last strike ${ago<1?'just now':ago+' min ago'}. NO-GO. Land and secure equipment.`;$('lxOk').style.display='none'}
+  else{f.className='lxflag';$('lxOk').style.display='block'}
+  drawVerdict();
+}
+setInterval(drawLx,5000);drawLx();connectLx();
 
 setScene('clear-day');
 openStart();
