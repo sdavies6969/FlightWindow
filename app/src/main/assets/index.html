@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b1d33">
-<title>FlightWindow Weather</title>
+<title>Dwyka Weather App</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
@@ -73,7 +73,7 @@ h2{font-size:20px;margin:26px 0 10px;text-shadow:0 1px 6px rgba(0,0,0,.3)}
 </style>
 <div class="wrap">
 <header>
-  <div class="brand">✈︎ FlightWindow</div>
+  <div class="brand">✈︎ Dwyka Weather App</div>
   <button class="btn" id="bLoc">Change location</button>
   <button class="btn" id="bSet">Limits</button>
 </header>
@@ -266,14 +266,18 @@ function assess(h){
 }
 const LV=[['GO','go'],['CAUTION','warn'],['NO-GO','no']];
 
-function kpAt(t){let best=null;for(const k of KP){if(k.t<=t&&t<k.t+3*3600e3)return k.kp;}return best}
+function kpAt(t){let best=null,bd=12*3600e3;for(const k of KP){if(k.t<=t&&t<k.t+3*3600e3)return k.kp;const d=Math.abs(k.t+1.5*3600e3-t);if(d<bd){bd=d;best=k.kp}}return best}
 
 async function loadKp(){
-  try{
-    const r=await fetch('https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json');
-    const j=await r.json();
-    KP=(Array.isArray(j[0])?j.slice(1).map(a=>({t:a[0],kp:a[1]})):j.map(o=>({t:o.time_tag,kp:o.kp}))).map(k=>({t:Date.parse(String(k.t).replace(' ','T')+'Z'),kp:parseFloat(k.kp)})).filter(k=>!isNaN(k.kp)&&!isNaN(k.t));
-  }catch(e){KP=[]}
+  const P=s=>Date.parse(String(s).replace(' ','T')+'Z');
+  const [f,m]=await Promise.allSettled([
+    fetch('https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json').then(r=>r.json()),
+    fetch('https://services.swpc.noaa.gov/json/planetary_k_index_1m.json').then(r=>r.json())]);
+  let list=[];
+  if(f.status==='fulfilled'){const j=f.value;list=(Array.isArray(j[0])?j.slice(1).map(a=>({t:a[0],kp:a[1]})):j.map(o=>({t:o.time_tag,kp:o.kp}))).map(k=>({t:P(k.t),kp:parseFloat(k.kp)})).filter(k=>!isNaN(k.kp)&&!isNaN(k.t))}
+  if(m.status==='fulfilled'){const slots={};for(const o of m.value){const t=P(o.time_tag),v=parseFloat(o.estimated_kp??o.kp_index);if(isNaN(t)||isNaN(v))continue;const s=Math.floor(t/10800e3)*10800e3;slots[s]=Math.max(slots[s]??0,v)}
+    for(const s in slots){const t=+s;const i=list.findIndex(k=>k.t===t);if(i<0)list.push({t,kp:slots[s]});else if(t+10800e3>Date.now())list[i].kp=Math.max(list[i].kp,slots[s])}}
+  KP=list.sort((a,b)=>a.t-b.t);
 }
 
 async function load(p){
