@@ -272,7 +272,7 @@ async function loadKp(){
   try{
     const r=await fetch('https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json');
     const j=await r.json();
-    KP=j.slice(1).map(a=>({t:Date.parse(a[0].replace(' ','T')+'Z'),kp:parseFloat(a[1])})).filter(k=>!isNaN(k.kp));
+    KP=(Array.isArray(j[0])?j.slice(1).map(a=>({t:a[0],kp:a[1]})):j.map(o=>({t:o.time_tag,kp:o.kp}))).map(k=>({t:Date.parse(String(k.t).replace(' ','T')+'Z'),kp:parseFloat(k.kp)})).filter(k=>!isNaN(k.kp)&&!isNaN(k.t));
   }catch(e){KP=[]}
 }
 
