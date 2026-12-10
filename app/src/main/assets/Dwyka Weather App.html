@@ -146,10 +146,12 @@ td.t{text-align:left;font-weight:700}
 .lxflag{display:none;padding:12px 16px;border-radius:14px;background:#b3001b;border:2px solid #ff8a8a;font-weight:800;animation:pulse 2s infinite;margin-bottom:12px}
 .lxflag.show{display:block}
 .lxok{padding:12px 16px;border-radius:14px;background:rgba(46,204,113,.18);border:1px solid rgba(46,204,113,.5);font-weight:700;margin-bottom:12px}
+.lxr{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:-2px 0 12px;font-size:14px;color:var(--soft)}.lxr .btn{min-height:38px;padding:0 12px;font-size:14px}.lxr .btn.on{background:#ffd84a;color:#14202e;border:0;font-weight:700}
 .ldot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:#999}
 @media(max-width:760px){.lx{grid-template-columns:minmax(0,1fr)}.lx svg{max-width:340px;margin:0 auto}}
 </style>
 <h2>Lightning proximity</h2>
+<div class="lxr">Radar range: <button class="btn" data-range="25">25 km</button><button class="btn" data-range="50">50 km</button><button class="btn" data-range="100">100 km</button><button class="btn" data-range="250">250 km</button></div>
 <div class="glass lx">
   <svg id="lxSvg" viewBox="-58 -58 116 116" role="img" aria-label="Lightning radar around your location"></svg>
   <div>
@@ -158,7 +160,7 @@ td.t{text-align:left;font-weight:700}
     <div class="lxgrid">
       <div class="lxs"><b id="lxNear">–</b>Nearest (30 min)</div>
       <div class="lxs"><b id="lx10">0</b>Within 10 km</div>
-      <div class="lxs"><b id="lx30">0</b>Within 30 km</div>
+      <div class="lxs"><b id="lx30">0</b><span id="lxRl">Within 100 km</span></div>
     </div>
     <div class="lxs" style="font-size:12px;margin-top:12px"><span class="ldot" id="lxDot"></span><span id="lxConn">Not connected</span> · Live strikes from the Blitzortung.org community network. Detection is not guaranteed; if you hear thunder, stop flying.</div>
   </div>
@@ -442,7 +444,7 @@ $('setCancel').onclick=()=>$('mSet').classList.remove('open');
 $('setSave').onclick=()=>{F.forEach(k=>{const v=parseFloat($(ids[k]).value);if(!isNaN(v))L[k]=v});L.preset=$('preset').value;store.set('fw_limits',L);$('mSet').classList.remove('open');if(DATA)render()};
 
 /* ---------- live lightning (Blitzortung) ---------- */
-let BASE=null,STRIKES=[],lxWs=null,lxIdx=Math.floor(Math.random()*8),lxPlace=null;
+let BASE=null,STRIKES=store.get('fw_strikes',[]),lxWs=null,lxIdx=Math.floor(Math.random()*8),lxPlace=null,RANGE=store.get('fw_range',100),lxMsgs=0,lxLastMsg=0;
 const LCL=30*60e3;
 function hav(a,b,c,d){const r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 12742*Math.asin(Math.sqrt(x))}
 function brg(a,b,c,d){const r=Math.PI/180,y=Math.sin((d-b)*r)*Math.cos(c*r),x=Math.cos(a*r)*Math.sin(c*r)-Math.sin(a*r)*Math.cos(c*r)*Math.cos((d-b)*r);return(Math.atan2(y,x)/r+360)%360}
@@ -453,19 +455,23 @@ function connectLx(){
   const url='wss://ws'+(1+lxIdx%8)+'.blitzortung.org/';lxIdx++;
   setConn('Connecting to lightning network…','#f5b301');
   try{lxWs=new WebSocket(url)}catch(e){setTimeout(connectLx,5000);return}
-  lxWs.onopen=()=>{lxWs.send('{"a":111}');setConn('Live lightning feed connected','#2ecc71')};
-  lxWs.onmessage=e=>{try{const o=JSON.parse(lzw(e.data));let t=Math.round(o.time/1e6);if(!(Math.abs(t-Date.now())<3600e3))t=Date.now();onStrike(o.lat,o.lon,t)}catch(x){}};
+  lxWs.onopen=()=>{lxWs.send('{"a":111}');setConn('Connected, waiting for data…','#f5b301')};
+  lxWs.onmessage=e=>{lxMsgs++;lxLastMsg=Date.now();let o;try{o=JSON.parse(lzw(e.data))}catch(x){try{o=JSON.parse(e.data)}catch(y){return}}
+    if(o&&o.lat!=null){let t=Math.round(o.time/1e6);if(!(Math.abs(t-Date.now())<3600e3))t=Date.now();onStrike(+o.lat,+o.lon,t)}};
   lxWs.onerror=()=>{try{lxWs.close()}catch(x){}};
   lxWs.onclose=()=>{setConn('Lightning feed lost, reconnecting…','#ff4d4d');setTimeout(connectLx,4000)};
 }
+/* reconnect if the feed goes silent (phone sleep, network change) */
+setInterval(()=>{if(lxWs&&lxWs.readyState===1&&lxLastMsg&&Date.now()-lxLastMsg>90e3)connectLx()},30e3);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&(!lxWs||lxWs.readyState>1||Date.now()-lxLastMsg>60e3))connectLx()});
 function onStrike(lat,lon,t){
   if(!PLACE)return;
-  if(lxPlace!==PLACE){STRIKES=[];lxPlace=PLACE}
-  const d=hav(PLACE.lat,PLACE.lon,lat,lon);if(d>100)return;
-  STRIKES.push({d,b:brg(PLACE.lat,PLACE.lon,lat,lon),t});
+  const d=hav(PLACE.lat,PLACE.lon,lat,lon);if(d>600)return;
+  STRIKES.push({lat,lon,t});
   if(d<=10){drawVerdict();drawLx()}
 }
-function lxNear(){const now=Date.now();return STRIKES.filter(s=>s.d<=10&&now-s.t<LCL)}
+function geo(){if(!PLACE)return[];return STRIKES.map(s=>({...s,d:hav(PLACE.lat,PLACE.lon,s.lat,s.lon),b:brg(PLACE.lat,PLACE.lon,s.lat,s.lon)}))}
+function lxNear(){const now=Date.now();return geo().filter(s=>s.d<=10&&now-s.t<LCL)}
 function drawVerdict(){
   if(!BASE)return;
   const a={lvl:BASE.lvl,r:BASE.r.filter(x=>!x.startsWith('All parameters'))};
@@ -477,28 +483,31 @@ function drawVerdict(){
   $('vReasons').innerHTML=a.r.map(x=>`<li>${esc(x)}</li>`).join('');
 }
 function drawLx(){
-  const now=Date.now();STRIKES=STRIKES.filter(s=>now-s.t<60*60e3);
-  const svg=$('lxSvg');let h='';
+  const now=Date.now();STRIKES=STRIKES.filter(s=>s.lat!=null&&now-s.t<60*60e3).slice(-4000);store.set('fw_strikes',STRIKES);
+  if(lxWs&&lxWs.readyState===1&&lxMsgs)setConn(`Live: ${lxMsgs.toLocaleString()} strikes received from the network this session`,'#2ecc71');
+  document.querySelectorAll('[data-range]').forEach(b=>b.classList.toggle('on',+b.dataset.range===RANGE));
+  const G=geo(),k=50/RANGE,svg=$('lxSvg');let h='';
   h+='<circle r="56" fill="rgba(5,15,30,.55)"/>';
-  h+='<circle r="10" fill="rgba(255,77,77,.16)" stroke="#ff4d4d" stroke-width=".6"/>';
-  [20,30,50].forEach(r=>h+=`<circle r="${r}" fill="none" stroke="rgba(255,255,255,.28)" stroke-width=".4" stroke-dasharray="${r===50?'0':'1.5 1.5'}"/>`);
+  const rings=[10,RANGE/4,RANGE/2,RANGE].filter((v,i,a)=>v>=10&&a.indexOf(v)===i);
+  rings.forEach(r=>h+=r===10?`<circle r="${10*k}" fill="rgba(255,77,77,.18)" stroke="#ff4d4d" stroke-width=".7"/>`:`<circle r="${r*k}" fill="none" stroke="rgba(255,255,255,.28)" stroke-width=".4" stroke-dasharray="${r===RANGE?'0':'1.5 1.5'}"/>`);
   h+='<line x1="-56" y1="0" x2="56" y2="0" stroke="rgba(255,255,255,.12)" stroke-width=".3"/><line x1="0" y1="-56" x2="0" y2="56" stroke="rgba(255,255,255,.12)" stroke-width=".3"/>';
-  [[10,'10'],[20,'20'],[30,'30'],[50,'50 km']].forEach(([r,l])=>h+=`<text x="${r*.71+1}" y="${-r*.71-1}" font-size="3.6" fill="rgba(255,255,255,.7)">${l}</text>`);
+  rings.forEach(r=>{const p=r*k;if(p>=4)h+=`<text x="${p*.71+1}" y="${-p*.71-1}" font-size="3.6" fill="rgba(255,255,255,.75)">${Math.round(r)}${r===RANGE?' km':''}</text>`});
   h+='<text x="0" y="-51" font-size="4.5" fill="#fff" text-anchor="middle" font-weight="700">N</text>';
-  for(const s of STRIKES){if(s.d>56)continue;const age=(now-s.t)/60e3,rad=s.b*Math.PI/180,x=s.d*Math.sin(rad),y=-s.d*Math.cos(rad);
-    const col=age<5?'#fff36b':age<15?'#ffa53a':age<30?'#ff4d4d':'rgba(200,200,200,.45)';
+  for(const s of G){if(s.d>RANGE*1.1)continue;const age=(now-s.t)/60e3,rad=s.b*Math.PI/180,x=s.d*k*Math.sin(rad),y=-s.d*k*Math.cos(rad);
+    const col=age<5?'#fff36b':age<15?'#ffa53a':age<30?'#ff4d4d':'rgba(200,200,200,.5)';
     h+=`<path transform="translate(${x.toFixed(2)},${y.toFixed(2)}) scale(${age<5?1.1:.8})" d="M.6-2.4-1.4.4h1.3L-.8 2.6 1.6-.4H.3z" fill="${col}"/>`}
   h+='<circle r="1.8" fill="#4fc3f7" stroke="#fff" stroke-width=".6"/>';
   svg.innerHTML=h;
-  const r30=STRIKES.filter(s=>now-s.t<LCL),n=lxNear();
-  $('lx10').textContent=n.length;$('lx30').textContent=r30.filter(s=>s.d<=30).length;
-  $('lxNear').textContent=r30.length?Math.min(...r30.map(s=>s.d)).toFixed(1)+' km':'None';
+  const r30=G.filter(s=>now-s.t<LCL),n=lxNear();
+  $('lx10').textContent=n.length;$('lx30').textContent=r30.filter(s=>s.d<=RANGE).length;$('lxRl').textContent=`Within ${RANGE} km`;
+  $('lxNear').textContent=r30.length?Math.min(...r30.map(s=>s.d)).toFixed(0)+' km':'None';
   const f=$('lxFlag');
   if(n.length){const c=Math.min(...n.map(s=>s.d)),ago=Math.round((now-Math.max(...n.map(s=>s.t)))/60e3);
     f.className='lxflag show';f.textContent=`⚡ LIGHTNING WITHIN 10 km: nearest ${c.toFixed(1)} km, last strike ${ago<1?'just now':ago+' min ago'}. NO-GO. Land and secure equipment.`;$('lxOk').style.display='none'}
   else{f.className='lxflag';$('lxOk').style.display='block'}
   drawVerdict();
 }
+document.querySelectorAll('[data-range]').forEach(b=>b.onclick=()=>{RANGE=+b.dataset.range;store.set('fw_range',RANGE);drawLx()});
 setInterval(drawLx,5000);drawLx();connectLx();
 
 setScene('clear-day');
